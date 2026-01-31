@@ -34,8 +34,57 @@
       {
         "command": "searchEverything.focus",
         "title": "Search Everything: Focus"
+      },
+      {
+        "command": "searchEverything.openFile",
+        "title": "Open"
+      },
+      {
+        "command": "searchEverything.openToSide",
+        "title": "Open to Side"
+      },
+      {
+        "command": "searchEverything.copyPath",
+        "title": "Copy Path"
+      },
+      {
+        "command": "searchEverything.copyRelativePath",
+        "title": "Copy Relative Path"
+      },
+      {
+        "command": "searchEverything.revealInExplorer",
+        "title": "Reveal in Explorer"
       }
     ],
+    "menus": {
+      "webview/context": [
+        {
+          "command": "searchEverything.openFile",
+          "when": "webviewId == 'searchEverything.searchView'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "searchEverything.openToSide",
+          "when": "webviewId == 'searchEverything.searchView'",
+          "group": "navigation@2"
+        },
+        {
+          "command": "searchEverything.copyPath",
+          "when": "webviewId == 'searchEverything.searchView'",
+          "group": "3_copy@1"
+        },
+        {
+          "command": "searchEverything.copyRelativePath",
+          "when": "webviewId == 'searchEverything.searchView'",
+          "group": "3_copy@2"
+        },
+        {
+          "command": "searchEverything.revealInExplorer",
+          "when": "webviewId == 'searchEverything.searchView'",
+          "group": "4_reveal@1"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "searchEverything.focus",

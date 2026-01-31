@@ -395,43 +395,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
             color: var(--vscode-notificationsWarningIcon-foreground);
         }
 
-        /* Context menu */
-        .context-menu {
-            position: fixed;
-            z-index: 1000;
-            background-color: var(--vscode-menu-background);
-            border: 1px solid var(--vscode-menu-border);
-            border-radius: 5px;
-            padding: 4px 0;
-            min-width: 160px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-        }
-
-        .context-menu-item {
-            display: flex;
-            align-items: center;
-            padding: 4px 12px;
-            cursor: pointer;
-            font-size: 13px;
-            color: var(--vscode-menu-foreground);
-        }
-
-        .context-menu-item:hover {
-            background-color: var(--vscode-menu-selectionBackground);
-            color: var(--vscode-menu-selectionForeground);
-        }
-
-        .context-menu-item .codicon {
-            margin-right: 8px;
-            font-size: 14px;
-        }
-
-        .context-menu-separator {
-            height: 1px;
-            margin: 4px 0;
-            background-color: var(--vscode-menu-separatorBackground);
-        }
-
         /* Pinned section */
         .pinned-section {
             border-bottom: 1px solid var(--vscode-panelSection-border);
@@ -503,18 +466,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
         </div>
     </div>
 
-    <!-- Context Menu -->
-    <div class="context-menu" id="contextMenu" style="display: none;">
-        <div class="context-menu-item" data-action="open"><i class="codicon codicon-go-to-file"></i>Open</div>
-        <div class="context-menu-item" data-action="openToSide"><i class="codicon codicon-split-horizontal"></i>Open to Side</div>
-        <div class="context-menu-separator"></div>
-        <div class="context-menu-item" data-action="pin"><i class="codicon codicon-pin"></i>Pin</div>
-        <div class="context-menu-separator"></div>
-        <div class="context-menu-item" data-action="copyPath"><i class="codicon codicon-copy"></i>Copy Path</div>
-        <div class="context-menu-item" data-action="copyRelativePath"><i class="codicon codicon-file-symlink-file"></i>Copy Relative Path</div>
-        <div class="context-menu-separator"></div>
-        <div class="context-menu-item" data-action="revealInExplorer"><i class="codicon codicon-folder-opened"></i>Reveal in Explorer</div>
-    </div>
 
     <script nonce="${nonce}">
         const vscode = acquireVsCodeApi();
@@ -537,9 +488,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
         const MAX_HISTORY = 50;
         const collapsedGroups = new Set();
 
-        // Context menu
-        const contextMenu = document.getElementById('contextMenu');
-        let contextMenuTarget = null;
 
         // Restore state
         const state = vscode.getState() || {};
@@ -831,6 +779,10 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
             let iconClass = 'codicon-file';
             if (result.type === 'folder') {
                 iconClass = 'codicon-folder';
+            } else if (result.type === 'content-file') {
+                iconClass = 'codicon-file';
+            } else if (result.type === 'content-match') {
+                iconClass = 'codicon-search'; // Match indicator
             } else if (result.type === 'symbol') {
                 const map = {
                     'symbol-class': 'codicon-symbol-class',
@@ -901,12 +853,14 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
                     '</div>';
                 }
 
-                // Check if this is a child of a collapsed group
-                const isChild = currentFileUri && r.fileUri === currentFileUri;
+                // Check if this is a child of a collapsed group (content-match or grouped symbol)
+                const isContentChild = r.type === 'content-match' && currentFileUri && r.fileUri === currentFileUri;
+                const isSymbolChild = currentFileUri && r.fileUri === currentFileUri && r.type !== 'content-match' && r.type !== 'content-file';
+                const isChild = isContentChild || isSymbolChild;
                 const isHidden = isChild && collapsedGroups.has(currentFileUri);
 
-                // Reset currentFileUri if this result is from a different file
-                if (r.fileUri !== currentFileUri) {
+                // Reset currentFileUri if this result is from a different file (but not for content-match)
+                if (r.fileUri !== currentFileUri && r.type !== 'content-match') {
                     currentFileUri = null;
                 }
 
@@ -917,7 +871,17 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
                 const childClass = isChild ? ' group-child' : '';
                 const hiddenClass = isHidden ? ' hidden' : '';
 
-                return '<div class="list-row' + focused + childClass + hiddenClass + '" id="result-' + i + '" data-index="' + i + '" data-file-uri="' + escapeHtml(r.fileUri || '') + '" role="option" tabindex="-1" aria-selected="' + selected + '" aria-label="' + escapeHtml(ariaLabel) + '">' +
+                // Context data for native right-click menu
+                const contextData = JSON.stringify({
+                    webviewSection: 'searchResult',
+                    fileUri: r.fileUri || '',
+                    resultIndex: i,
+                    tab: currentTab,
+                    isPinned: !!r.isPinned,
+                    preventDefaultContextMenuItems: true
+                }).replace(/"/g, '&quot;');
+
+                return '<div class="list-row' + focused + childClass + hiddenClass + '" id="result-' + i + '" data-index="' + i + '" data-file-uri="' + escapeHtml(r.fileUri || '') + '" data-vscode-context="' + contextData + '" role="option" tabindex="-1" aria-selected="' + selected + '" aria-label="' + escapeHtml(ariaLabel) + '">' +
                     '<div class="file-icon" aria-hidden="true">' + iconHtml + '</div>' +
                     '<div class="label-container">' +
                         '<span class="label">' + label + '</span>' +
@@ -939,13 +903,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
             resultsContainer.querySelectorAll('.list-row').forEach(row => {
                 const idx = parseInt(row.dataset.index);
                 const result = results[idx];
-
-                // Right-click context menu
-                row.addEventListener('contextmenu', (e) => {
-                    if (result && result.type !== 'folder') {
-                        showContextMenu(e, result, idx);
-                    }
-                });
 
                 row.addEventListener('click', (e) => {
                     focusedIndex = idx;
@@ -1039,83 +996,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
             document.getElementById('countSymbols').textContent = allResults.symbols.length;
             document.getElementById('countRecent').textContent = allResults.recent?.length || 0;
         }
-
-        // Context menu functions
-        function showContextMenu(e, result, index) {
-            e.preventDefault();
-            contextMenuTarget = { result, index };
-
-            // Update pin text based on current state
-            const pinItem = contextMenu.querySelector('[data-action="pin"]');
-            if (result.isPinned) {
-                pinItem.innerHTML = '<i class="codicon codicon-pinned"></i>Unpin';
-                pinItem.dataset.action = 'unpin';
-            } else {
-                pinItem.innerHTML = '<i class="codicon codicon-pin"></i>Pin';
-                pinItem.dataset.action = 'pin';
-            }
-
-            // Position and show menu
-            contextMenu.style.left = e.clientX + 'px';
-            contextMenu.style.top = e.clientY + 'px';
-            contextMenu.style.display = 'block';
-
-            // Adjust if off screen
-            const rect = contextMenu.getBoundingClientRect();
-            if (rect.right > window.innerWidth) {
-                contextMenu.style.left = (window.innerWidth - rect.width - 5) + 'px';
-            }
-            if (rect.bottom > window.innerHeight) {
-                contextMenu.style.top = (window.innerHeight - rect.height - 5) + 'px';
-            }
-        }
-
-        function hideContextMenu() {
-            contextMenu.style.display = 'none';
-            contextMenuTarget = null;
-        }
-
-        // Context menu event handlers
-        document.addEventListener('click', hideContextMenu);
-        document.addEventListener('contextmenu', (e) => {
-            if (!e.target.closest('.list-row')) {
-                hideContextMenu();
-            }
-        });
-
-        contextMenu.addEventListener('click', (e) => {
-            const item = e.target.closest('.context-menu-item');
-            if (!item || !contextMenuTarget) return;
-
-            const action = item.dataset.action;
-            const { result, index } = contextMenuTarget;
-
-            switch (action) {
-                case 'open':
-                    vscode.postMessage({ command: 'open', resultIndex: index, tab: currentTab });
-                    break;
-                case 'openToSide':
-                    vscode.postMessage({ command: 'openToSide', resultIndex: index, tab: currentTab });
-                    break;
-                case 'pin':
-                    vscode.postMessage({ command: 'pin', fileUri: result.fileUri });
-                    break;
-                case 'unpin':
-                    vscode.postMessage({ command: 'unpin', fileUri: result.fileUri });
-                    break;
-                case 'copyPath':
-                    vscode.postMessage({ command: 'copyPath', fileUri: result.fileUri, relative: false });
-                    break;
-                case 'copyRelativePath':
-                    vscode.postMessage({ command: 'copyPath', fileUri: result.fileUri, relative: true });
-                    break;
-                case 'revealInExplorer':
-                    vscode.postMessage({ command: 'revealInExplorer', fileUri: result.fileUri });
-                    break;
-            }
-
-            hideContextMenu();
-        });
 
         // Messages from extension
         window.addEventListener('message', e => {

@@ -16,7 +16,6 @@ interface SerializedResult {
     fileName?: string;
     isGroupHeader?: boolean;
     childCount?: number;
-    isPinned?: boolean;
 }
 
 interface SearchResults {
@@ -196,30 +195,12 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
         });
     }
 
-    private async handlePin(fileUri: string): Promise<void> {
-        this.pinnedFiles.add(fileUri);
-        await this.context.globalState.update('pinnedFiles', Array.from(this.pinnedFiles));
-        this.sendPinnedFiles();
+    // Public methods for context menu commands
+    public async openFile(index: number, tab: string): Promise<void> {
+        await this.handleOpen(index, tab);
     }
 
-    private async handleUnpin(fileUri: string): Promise<void> {
-        this.pinnedFiles.delete(fileUri);
-        await this.context.globalState.update('pinnedFiles', Array.from(this.pinnedFiles));
-        this.sendPinnedFiles();
-    }
-
-    private async handleCopyPath(fileUri: string, relative: boolean): Promise<void> {
-        try {
-            const uri = vscode.Uri.parse(fileUri);
-            const path = relative ? vscode.workspace.asRelativePath(uri) : uri.fsPath;
-            await vscode.env.clipboard.writeText(path);
-            vscode.window.showInformationMessage(`Copied: ${path}`);
-        } catch {
-            vscode.window.showErrorMessage('Failed to copy path');
-        }
-    }
-
-    private async handleOpenToSide(index: number, tab: string): Promise<void> {
+    public async openToSide(index: number, tab: string): Promise<void> {
         const result = this.getRawResult(index, tab);
         if (!result || result.type === 'folder') return;
 
@@ -235,13 +216,57 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
-    private async handleRevealInExplorer(fileUri: string): Promise<void> {
+    public async pinFile(fileUri: string): Promise<void> {
+        this.pinnedFiles.add(fileUri);
+        await this.context.globalState.update('pinnedFiles', Array.from(this.pinnedFiles));
+        this.sendPinnedFiles();
+    }
+
+    public async unpinFile(fileUri: string): Promise<void> {
+        this.pinnedFiles.delete(fileUri);
+        await this.context.globalState.update('pinnedFiles', Array.from(this.pinnedFiles));
+        this.sendPinnedFiles();
+    }
+
+    public async copyPath(fileUri: string, relative: boolean): Promise<void> {
+        try {
+            const uri = vscode.Uri.parse(fileUri);
+            const path = relative ? vscode.workspace.asRelativePath(uri) : uri.fsPath;
+            await vscode.env.clipboard.writeText(path);
+            vscode.window.showInformationMessage(`Copied: ${path}`);
+        } catch {
+            vscode.window.showErrorMessage('Failed to copy path');
+        }
+    }
+
+    public async revealInExplorer(fileUri: string): Promise<void> {
         try {
             const uri = vscode.Uri.parse(fileUri);
             await vscode.commands.executeCommand('revealInExplorer', uri);
         } catch {
             // Ignore errors
         }
+    }
+
+    // Private handlers for webview messages
+    private async handlePin(fileUri: string): Promise<void> {
+        await this.pinFile(fileUri);
+    }
+
+    private async handleUnpin(fileUri: string): Promise<void> {
+        await this.unpinFile(fileUri);
+    }
+
+    private async handleCopyPath(fileUri: string, relative: boolean): Promise<void> {
+        await this.copyPath(fileUri, relative);
+    }
+
+    private async handleOpenToSide(index: number, tab: string): Promise<void> {
+        await this.openToSide(index, tab);
+    }
+
+    private async handleRevealInExplorer(fileUri: string): Promise<void> {
+        await this.revealInExplorer(fileUri);
     }
 
     private async handleSearch(query: string): Promise<void> {
