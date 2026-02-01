@@ -6,11 +6,10 @@ interface ContextMenuArgs {
     fileUri: string;
     resultIndex: number;
     tab: string;
-    isPinned: boolean;
 }
 
 export function activate(context: vscode.ExtensionContext) {
-    const provider = new SearchViewProvider(context.extensionUri, context);
+    const provider = new SearchViewProvider(context.extensionUri);
 
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider(SearchViewProvider.viewType, provider)

@@ -23,7 +23,6 @@ interface SearchResults {
     files: SerializedResult[];
     folders: SerializedResult[];
     symbols: SerializedResult[];
-    recent: SerializedResult[];
 }
 
 export class SearchViewProvider implements vscode.WebviewViewProvider {
@@ -32,79 +31,15 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
     private view?: vscode.WebviewView;
     private searchEngine: SearchEngine;
     private iconResolver: IconResolver;
-    private currentResults: SearchResults = { all: [], files: [], folders: [], symbols: [], recent: [] };
-    private rawResults: { all: SearchResult[]; files: SearchResult[]; folders: SearchResult[]; symbols: SearchResult[]; recent: SearchResult[] } =
-        { all: [], files: [], folders: [], symbols: [], recent: [] };
-
-    // Recent files tracking
-    private recentFiles: vscode.Uri[] = [];
-    private readonly MAX_RECENT = 20;
-
-    // Pinned files
-    private pinnedFiles: Set<string> = new Set();
+    private currentResults: SearchResults = { all: [], files: [], folders: [], symbols: [] };
+    private rawResults: { all: SearchResult[]; files: SearchResult[]; folders: SearchResult[]; symbols: SearchResult[] } =
+        { all: [], files: [], folders: [], symbols: [] };
 
     constructor(
-        private readonly extensionUri: vscode.Uri,
-        private readonly context: vscode.ExtensionContext
+        private readonly extensionUri: vscode.Uri
     ) {
         this.searchEngine = new SearchEngine();
         this.iconResolver = new IconResolver();
-
-        // Load pinned files from storage
-        this.pinnedFiles = new Set(context.globalState.get<string[]>('pinnedFiles', []));
-
-        // Track opened files for recent list
-        vscode.window.onDidChangeActiveTextEditor(editor => {
-            if (editor?.document.uri.scheme === 'file') {
-                this.addToRecent(editor.document.uri);
-            }
-        });
-    }
-
-    private addToRecent(uri: vscode.Uri): void {
-        // Remove if already exists
-        this.recentFiles = this.recentFiles.filter(f => f.toString() !== uri.toString());
-        // Add to front
-        this.recentFiles.unshift(uri);
-        // Limit size
-        if (this.recentFiles.length > this.MAX_RECENT) {
-            this.recentFiles = this.recentFiles.slice(0, this.MAX_RECENT);
-        }
-        // Update webview if visible
-        if (this.view) {
-            this.sendRecentFiles();
-        }
-    }
-
-    private sendRecentFiles(): void {
-        const recent = this.recentFiles.map(uri => this.serializeUri(uri));
-        this.view?.webview.postMessage({
-            command: 'recent',
-            results: recent
-        });
-    }
-
-    private serializeUri(uri: vscode.Uri): SerializedResult {
-        const fileName = uri.path.split('/').pop() || '';
-        const result: SerializedResult = {
-            type: 'file',
-            label: fileName,
-            description: vscode.workspace.asRelativePath(uri),
-            score: 0,
-            matchIndices: [],
-            fileUri: uri.toString(),
-            fileName,
-            isPinned: this.pinnedFiles.has(uri.toString())
-        };
-
-        if (this.view && this.iconResolver.isInitialized()) {
-            const iconPath = this.iconResolver.getFileIconPath(fileName);
-            if (iconPath) {
-                result.iconUri = this.iconResolver.getWebviewUri(this.view.webview, iconPath).toString();
-            }
-        }
-
-        return result;
     }
 
     async resolveWebviewView(
@@ -139,15 +74,6 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
                 case 'open':
                     await this.handleOpen(message.resultIndex, message.tab);
                     break;
-                case 'getRecent':
-                    this.sendRecentFiles();
-                    break;
-                case 'pin':
-                    await this.handlePin(message.fileUri);
-                    break;
-                case 'unpin':
-                    await this.handleUnpin(message.fileUri);
-                    break;
                 case 'copyPath':
                     await this.handleCopyPath(message.fileUri, message.relative);
                     break;
@@ -173,26 +99,6 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
 
         webviewView.onDidDispose(() => watchers.forEach(w => w.dispose()));
 
-        // Send initial recent files
-        this.sendRecentFiles();
-
-        // Send pinned files
-        this.sendPinnedFiles();
-    }
-
-    private sendPinnedFiles(): void {
-        const pinned = Array.from(this.pinnedFiles).map(uriStr => {
-            try {
-                return this.serializeUri(vscode.Uri.parse(uriStr));
-            } catch {
-                return null;
-            }
-        }).filter(Boolean);
-
-        this.view?.webview.postMessage({
-            command: 'pinned',
-            results: pinned
-        });
     }
 
     // Public methods for context menu commands
@@ -216,18 +122,6 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
-    public async pinFile(fileUri: string): Promise<void> {
-        this.pinnedFiles.add(fileUri);
-        await this.context.globalState.update('pinnedFiles', Array.from(this.pinnedFiles));
-        this.sendPinnedFiles();
-    }
-
-    public async unpinFile(fileUri: string): Promise<void> {
-        this.pinnedFiles.delete(fileUri);
-        await this.context.globalState.update('pinnedFiles', Array.from(this.pinnedFiles));
-        this.sendPinnedFiles();
-    }
-
     public async copyPath(fileUri: string, relative: boolean): Promise<void> {
         try {
             const uri = vscode.Uri.parse(fileUri);
@@ -249,14 +143,6 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
     }
 
     // Private handlers for webview messages
-    private async handlePin(fileUri: string): Promise<void> {
-        await this.pinFile(fileUri);
-    }
-
-    private async handleUnpin(fileUri: string): Promise<void> {
-        await this.unpinFile(fileUri);
-    }
-
     private async handleCopyPath(fileUri: string, relative: boolean): Promise<void> {
         await this.copyPath(fileUri, relative);
     }
@@ -271,8 +157,8 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
 
     private async handleSearch(query: string): Promise<void> {
         if (!query?.trim()) {
-            this.rawResults = { all: [], files: [], folders: [], symbols: [], recent: [] };
-            this.currentResults = { all: [], files: [], folders: [], symbols: [], recent: [] };
+            this.rawResults = { all: [], files: [], folders: [], symbols: [] };
+            this.currentResults = { all: [], files: [], folders: [], symbols: [] };
             this.sendResults();
             return;
         }
@@ -285,22 +171,13 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
 
         const all = [...files, ...folders, ...symbols].sort((a, b) => b.score - a.score).slice(0, 100);
 
-        this.rawResults = { all, files, folders, symbols, recent: [] };
-
-        // Add pinned status to serialized results
-        const addPinnedStatus = (results: SerializedResult[]) => {
-            return results.map(r => ({
-                ...r,
-                isPinned: r.fileUri ? this.pinnedFiles.has(r.fileUri) : false
-            }));
-        };
+        this.rawResults = { all, files, folders, symbols };
 
         this.currentResults = {
-            all: addPinnedStatus(this.serializeResults(all)),
-            files: addPinnedStatus(this.serializeResults(files)),
+            all: this.serializeResults(all),
+            files: this.serializeResults(files),
             folders: this.serializeResults(folders),
-            symbols: this.serializeResults(symbols, true),
-            recent: []
+            symbols: this.serializeResults(symbols, true)
         };
 
         this.sendResults();
@@ -397,15 +274,6 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
     }
 
     private getRawResult(index: number, tab: string): SearchResult | undefined {
-        if (tab === 'recent') {
-            return this.recentFiles[index] ? {
-                type: 'file',
-                label: this.recentFiles[index].path.split('/').pop() || '',
-                uri: this.recentFiles[index],
-                score: 0,
-                matchIndices: []
-            } : undefined;
-        }
         const tabResults = this.rawResults[tab as keyof typeof this.rawResults];
         return tabResults?.[index];
     }

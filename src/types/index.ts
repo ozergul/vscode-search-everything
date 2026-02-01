@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 
-export type SearchTab = 'all' | 'files' | 'folders' | 'symbols' | 'recent';
+export type SearchTab = 'all' | 'files' | 'folders' | 'symbols';
 
-export type ResultType = 'file' | 'folder' | 'symbol' | 'content-file' | 'content-match' | 'recent';
+export type ResultType = 'file' | 'folder' | 'symbol' | 'content-file' | 'content-match';
 
 export interface SearchResult {
     type: ResultType;

@@ -388,28 +388,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
             color: var(--vscode-badge-foreground);
         }
 
-        /* Pinned indicator */
-        .pin-icon {
-            margin-left: 4px;
-            font-size: 12px;
-            color: var(--vscode-notificationsWarningIcon-foreground);
-        }
-
-        /* Pinned section */
-        .pinned-section {
-            border-bottom: 1px solid var(--vscode-panelSection-border);
-            padding-bottom: 4px;
-            margin-bottom: 4px;
-        }
-
-        .section-header {
-            padding: 4px 8px;
-            font-size: 11px;
-            text-transform: uppercase;
-            color: var(--vscode-descriptionForeground);
-            font-weight: 500;
-        }
-
         /* Scrollbar styling */
         ::-webkit-scrollbar {
             width: 10px;
@@ -455,7 +433,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
             <div class="tab" data-tab="files" role="tab" tabindex="-1" aria-selected="false" aria-controls="results">Files<span class="tab-count" id="countFiles">0</span></div>
             <div class="tab" data-tab="folders" role="tab" tabindex="-1" aria-selected="false" aria-controls="results">Folders<span class="tab-count" id="countFolders">0</span></div>
             <div class="tab" data-tab="symbols" role="tab" tabindex="-1" aria-selected="false" aria-controls="results">Symbols<span class="tab-count" id="countSymbols">0</span></div>
-            <div class="tab" data-tab="recent" role="tab" tabindex="-1" aria-selected="false" aria-controls="results">Recent<span class="tab-count" id="countRecent">0</span></div>
         </div>
 
         <div class="results-container" id="results" role="listbox" aria-label="Search results">
@@ -481,8 +458,7 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
         let currentTab = 'all';
         let focusedIndex = -1;
         let results = [];
-        let allResults = { all: [], files: [], folders: [], symbols: [], recent: [] };
-        let pinnedFiles = [];
+        let allResults = { all: [], files: [], folders: [], symbols: [] };
         let searchHistory = [];
         let historyFocusIndex = -1;
         const MAX_HISTORY = 50;
@@ -634,7 +610,7 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
         });
 
         // Tab switching
-        const tabOrder = ['all', 'files', 'folders', 'symbols', 'recent'];
+        const tabOrder = ['all', 'files', 'folders', 'symbols'];
 
         function switchTab(tabName) {
             tabs.forEach(t => {
@@ -866,8 +842,7 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
 
                 const label = highlightMatches(r.label, r.matchIndices);
                 const typeBadge = currentTab === 'all' ? '<span class="type-badge">' + r.type + '</span>' : '';
-                const pinIcon = r.isPinned ? '<i class="codicon codicon-pinned pin-icon" title="Pinned"></i>' : '';
-                const ariaLabel = r.label + (r.description ? ', ' + r.description : '') + (currentTab === 'all' ? ', ' + r.type : '') + (r.isPinned ? ', pinned' : '');
+                const ariaLabel = r.label + (r.description ? ', ' + r.description : '') + (currentTab === 'all' ? ', ' + r.type : '');
                 const childClass = isChild ? ' group-child' : '';
                 const hiddenClass = isHidden ? ' hidden' : '';
 
@@ -877,7 +852,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
                     fileUri: r.fileUri || '',
                     resultIndex: i,
                     tab: currentTab,
-                    isPinned: !!r.isPinned,
                     preventDefaultContextMenuItems: true
                 }).replace(/"/g, '&quot;');
 
@@ -885,7 +859,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
                     '<div class="file-icon" aria-hidden="true">' + iconHtml + '</div>' +
                     '<div class="label-container">' +
                         '<span class="label">' + label + '</span>' +
-                        pinIcon +
                         '<span class="description">' + escapeHtml(r.description || '') + '</span>' +
                     '</div>' +
                     typeBadge +
@@ -994,7 +967,6 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
             document.getElementById('countFiles').textContent = allResults.files.length;
             document.getElementById('countFolders').textContent = allResults.folders.length;
             document.getElementById('countSymbols').textContent = allResults.symbols.length;
-            document.getElementById('countRecent').textContent = allResults.recent?.length || 0;
         }
 
         // Messages from extension
@@ -1007,27 +979,11 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
                     updateCounts();
                     renderResults();
                     break;
-                case 'recent':
-                    allResults.recent = msg.results || [];
-                    updateCounts();
-                    if (currentTab === 'recent') {
-                        renderResults();
-                    }
-                    break;
-                case 'pinned':
-                    pinnedFiles = msg.results || [];
-                    // Update pinned status in current results
-                    updateCounts();
-                    renderResults();
-                    break;
             }
         });
 
         // Focus search input
         searchInput.focus();
-
-        // Request recent files
-        vscode.postMessage({ command: 'getRecent' });
 
         // Trigger search if we have a saved query
         if (searchInput.value) {
