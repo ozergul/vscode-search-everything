@@ -753,9 +753,9 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
 
             // Fallback to codicons
             let iconClass = 'codicon-file';
-            if (result.type === 'folder') {
+            if (result.type === 'folder' || result.type === 'folder-header') {
                 iconClass = 'codicon-folder';
-            } else if (result.type === 'content-file') {
+            } else if (result.type === 'content-file' || result.type === 'file-header') {
                 iconClass = 'codicon-file';
             } else if (result.type === 'content-match') {
                 iconClass = 'codicon-search'; // Match indicator
@@ -805,19 +805,22 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
                 return;
             }
 
-            // Track which file groups are collapsed
-            let currentFileUri = null;
+            // Track which groups are collapsed
+            let currentGroupUri = null;
+            let currentGroupType = null;
 
             resultsContainer.innerHTML = results.map((r, i) => {
                 const iconHtml = getIconHtml(r);
                 const focused = i === focusedIndex ? ' focused' : '';
                 const selected = i === focusedIndex ? 'true' : 'false';
 
-                // Check if this is a group header
+                // Check if this is a group header (file-header or folder-header)
                 if (r.isGroupHeader) {
-                    currentFileUri = r.fileUri;
+                    currentGroupUri = r.fileUri;
+                    currentGroupType = r.type;
                     const collapsed = collapsedGroups.has(r.fileUri);
-                    const ariaLabel = r.label + ' with ' + r.childCount + ' symbols';
+                    const itemType = r.type === 'folder-header' ? 'files' : 'items';
+                    const ariaLabel = r.label + ' with ' + r.childCount + ' ' + itemType;
                     return '<div class="list-row group-header' + focused + (collapsed ? ' collapsed' : '') + '" id="result-' + i + '" data-index="' + i + '" data-file-uri="' + escapeHtml(r.fileUri || '') + '" role="option" tabindex="-1" aria-selected="' + selected + '" aria-label="' + escapeHtml(ariaLabel) + '" aria-expanded="' + (!collapsed) + '">' +
                         '<div class="expand-icon" aria-hidden="true"><i class="codicon codicon-chevron-down"></i></div>' +
                         '<div class="file-icon" aria-hidden="true">' + iconHtml + '</div>' +
@@ -829,15 +832,25 @@ export function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.
                     '</div>';
                 }
 
-                // Check if this is a child of a collapsed group (content-match or grouped symbol)
-                const isContentChild = r.type === 'content-match' && currentFileUri && r.fileUri === currentFileUri;
-                const isSymbolChild = currentFileUri && r.fileUri === currentFileUri && r.type !== 'content-match' && r.type !== 'content-file';
-                const isChild = isContentChild || isSymbolChild;
-                const isHidden = isChild && collapsedGroups.has(currentFileUri);
+                // Check if this is a child of a collapsed group
+                let isChild = false;
+                if (currentGroupUri && currentGroupType) {
+                    if (currentGroupType === 'folder-header') {
+                        // For folder groups, check if file's path starts with folder path
+                        const relativePath = r.description || '';
+                        const folderPath = currentGroupUri === '.' ? '' : currentGroupUri + '/';
+                        isChild = folderPath === '' ? !relativePath.includes('/') : relativePath.startsWith(folderPath);
+                    } else {
+                        // For file groups (content-match or grouped symbols)
+                        isChild = r.fileUri === currentGroupUri;
+                    }
+                }
+                const isHidden = isChild && collapsedGroups.has(currentGroupUri);
 
-                // Reset currentFileUri if this result is from a different file (but not for content-match)
-                if (r.fileUri !== currentFileUri && r.type !== 'content-match') {
-                    currentFileUri = null;
+                // Reset group tracking if this result doesn't belong to current group
+                if (!isChild) {
+                    currentGroupUri = null;
+                    currentGroupType = null;
                 }
 
                 const label = highlightMatches(r.label, r.matchIndices);

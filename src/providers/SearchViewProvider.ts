@@ -177,13 +177,13 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
             all: this.serializeResults(all),
             files: this.serializeResults(files),
             folders: this.serializeResults(folders),
-            symbols: this.serializeResults(symbols, true)
+            symbols: this.serializeResults(symbols)
         };
 
         this.sendResults();
     }
 
-    private serializeResults(results: SearchResult[], grouped = false): SerializedResult[] {
+    private serializeResults(results: SearchResult[], groupMode: 'none' | 'file' | 'folder' = 'none'): SerializedResult[] {
         const serialized = results.map(r => {
             const result: SerializedResult = {
                 type: r.type,
@@ -215,8 +215,10 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
             return result;
         });
 
-        if (grouped) {
+        if (groupMode === 'file') {
             return this.groupByFile(serialized);
+        } else if (groupMode === 'folder') {
+            return this.groupByFolder(serialized);
         }
 
         return serialized;
@@ -260,6 +262,59 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
                 }
             } else {
                 grouped.push(...items);
+            }
+        }
+
+        return grouped;
+    }
+
+    private groupByFolder(results: SerializedResult[]): SerializedResult[] {
+        const groups = new Map<string, SerializedResult[]>();
+
+        for (const r of results) {
+            // Extract parent folder from description (relative path)
+            const relativePath = r.description || '';
+            const parts = relativePath.split('/');
+            parts.pop(); // Remove filename
+            const folderPath = parts.join('/') || '.';
+
+            if (!groups.has(folderPath)) {
+                groups.set(folderPath, []);
+            }
+            groups.get(folderPath)!.push(r);
+        }
+
+        const grouped: SerializedResult[] = [];
+
+        // Sort folders alphabetically
+        const sortedFolders = Array.from(groups.keys()).sort();
+
+        for (const folderPath of sortedFolders) {
+            const items = groups.get(folderPath)!;
+            const folderName = folderPath === '.' ? '(root)' : folderPath.split('/').pop() || folderPath;
+
+            const folderIconUri = this.view && this.iconResolver.isInitialized()
+                ? this.iconResolver.getFolderIconPath(folderName)
+                : null;
+
+            grouped.push({
+                type: 'folder-header',
+                label: folderName,
+                description: folderPath === '.' ? '' : folderPath,
+                score: Math.max(...items.map(i => i.score)),
+                matchIndices: [],
+                fileUri: folderPath,
+                isGroupHeader: true,
+                childCount: items.length,
+                iconUri: folderIconUri && this.view
+                    ? this.iconResolver.getWebviewUri(this.view.webview, folderIconUri).toString()
+                    : undefined
+            });
+
+            // Sort files within folder by score
+            items.sort((a, b) => b.score - a.score);
+            for (const item of items) {
+                grouped.push(item);
             }
         }
 
